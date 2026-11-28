@@ -26,3 +26,8 @@ dependencies = [
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["flowgen*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+

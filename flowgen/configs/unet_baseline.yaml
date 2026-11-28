@@ -1,0 +1,36 @@
+model:
+  type: "unet"
+  in_channels: 2
+  out_channels: 2
+  base_channels: 32
+  channel_multipliers: [1, 2, 4]
+  scale_factor: 4
+  residual_learning: true
+
+data:
+  data_path: "data/synthetic_kolmogorov.h5"
+  scale_factor: 4
+  degradation_mode: "bicubic"
+  batch_size: 16
+  num_workers: 0
+  split_ratios: [0.7, 0.15, 0.15]
+  normalize: true
+
+loss:
+  recon_type: "l1"
+  recon_weight: 1.0
+  kl_weight: 0.0
+  vorticity_weight: 0.0
+  divergence_weight: 0.0
+  spectral_weight: 0.0
+
+training:
+  epochs: 30
+  lr: 0.001
+  weight_decay: 0.00001
+  scheduler: "cosine"
+  min_lr: 0.00001
+  device: "auto"
+  seed: 42
+  log_interval: 10
+  save_dir: "outputs/unet_baseline"

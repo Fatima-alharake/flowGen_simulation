@@ -1,0 +1,20 @@
+data_path: "data/synthetic_kolmogorov.h5"
+scale_factor: 4
+num_samples_mc: 16
+alpha_coverage: 0.05
+batch_size: 16
+device: "auto"
+models:
+  - name: "Lightweight U-Net"
+    type: "unet"
+    config: "configs/unet_baseline.yaml"
+    checkpoint: "outputs/unet_baseline/best_checkpoint.pt"
+  - name: "cVAE Baseline"
+    type: "cvae"
+    config: "configs/cvae_baseline.yaml"
+    checkpoint: "outputs/cvae_baseline/best_checkpoint.pt"
+  - name: "cVAE + Physics/Spectral"
+    type: "cvae"
+    config: "configs/cvae_physics.yaml"
+    checkpoint: "outputs/cvae_physics/best_checkpoint.pt"
+output_dir: "outputs/benchmark_results"

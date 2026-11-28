@@ -48,11 +48,11 @@ class LightweightUNet(nn.Module):
             x_up = x_lr
 
         x = self.head(x_up)
-        skips = [x]
+        skips = []
 
         for enc in self.encoders:
-            x = enc(x)
             skips.append(x)
+            x = enc(x)
 
         x = self.bottleneck(x)
 

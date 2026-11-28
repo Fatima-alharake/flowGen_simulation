@@ -53,6 +53,7 @@ class UpsampleBlock(nn.Module):
             )
         else:
             self.up = nn.ConvTranspose2d(in_channels, out_channels, kernel_size=4, stride=2, padding=1)
+        self.conv_merge = nn.Conv2d(out_channels * 2, out_channels, kernel_size=3, padding=1, bias=False)
         self.res = ResidualBlock(out_channels)
 
     def forward(self, x: torch.Tensor, skip: Optional[torch.Tensor] = None) -> torch.Tensor:
@@ -60,6 +61,5 @@ class UpsampleBlock(nn.Module):
         if skip is not None:
             if x.shape[-2:] != skip.shape[-2:]:
                 x = F.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False)
-            x = x + skip
+            x = self.conv_merge(torch.cat([x, skip], dim=1))
         return self.res(x)
-    
