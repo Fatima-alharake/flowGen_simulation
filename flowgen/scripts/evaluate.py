@@ -3,7 +3,10 @@ import os
 import json
 import torch
 from torch.utils.data import DataLoader
-from tabulate import tabulate
+try:
+    from tabulate import tabulate
+except ImportError:
+    tabulate = None
 
 from flowgen.data import PDEBenchDataset
 from flowgen.models import LightweightUNet, ConditionalVAE
@@ -148,10 +151,9 @@ def main():
         "PICP (95%)", "MPIW", "Spread-Err Corr"
     ]
 
-    try:
+    if tabulate is not None:
         table_txt = tabulate(table_rows, headers=headers, tablefmt="github")
-    except Exception:
-        # Fallback if tabulate is not installed
+    else:
         header_line = "| " + " | ".join(headers) + " |"
         sep_line = "| " + " | ".join(["---"] * len(headers)) + " |"
         rows_lines = ["| " + " | ".join(str(c) for c in r) + " |" for r in table_rows]

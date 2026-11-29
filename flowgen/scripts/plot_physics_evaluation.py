@@ -1,5 +1,6 @@
 import argparse
 import os
+import sys
 import torch
 from torch.utils.data import DataLoader
 
@@ -14,7 +15,9 @@ from flowgen.utils import (
     plot_energy_spectrum,
     plot_uncertainty_calibration,
 )
-from scripts.evaluate import load_model_from_checkpoint
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from evaluate import load_model_from_checkpoint
 
 
 def main():

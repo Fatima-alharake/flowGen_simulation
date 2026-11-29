@@ -105,10 +105,10 @@ def plot_energy_spectrum(
         spec = spectrum[1:]
         plt.loglog(k, spec, label=label, linewidth=1.8)
 
-    ref_k = k[k > 2]
+    ref_k = k[k > 2].astype(np.float64)
     if len(ref_k) > 0:
-        c_ref = spectra_dict.get("Target HR", list(spectra_dict.values())[0])[3] * (ref_k[0] ** 3)
-        plt.loglog(ref_k, c_ref * (ref_k**-3), "k--", alpha=0.5, label="$k^{-3}$ scaling")
+        c_ref = float(spectra_dict.get("Target HR", list(spectra_dict.values())[0])[3]) * (ref_k[0] ** 3.0)
+        plt.loglog(ref_k, c_ref * (ref_k ** -3.0), "k--", alpha=0.5, label="$k^{-3}$ scaling")
 
     plt.xlabel("Wavenumber $k$")
     plt.ylabel("Kinetic Energy Spectrum $E(k)$")
