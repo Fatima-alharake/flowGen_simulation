@@ -20,11 +20,12 @@ data:
 loss:
   recon_type: "l1"
   recon_weight: 1.0
-  kl_weight: 0.0005
+  kl_weight: 0.02
   kl_warmup_epochs: 5
-  vorticity_weight: 0.0
-  divergence_weight: 0.0
-  spectral_weight: 0.0
+  vorticity_weight: 0.1
+  divergence_weight: 0.05
+  spectral_weight: 0.05
+  gradient_weight: 0.05
 
 training:
   epochs: 30
@@ -35,4 +36,4 @@ training:
   device: "auto"
   seed: 42
   log_interval: 10
-  save_dir: "outputs/cvae_baseline"
+  save_dir: "outputs/cvae_physics"

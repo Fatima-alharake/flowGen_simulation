@@ -24,11 +24,9 @@ class ConditionalVAE(nn.Module):
 
         c1, c2, c3 = base_channels, base_channels * 2, base_channels * 4
 
-        self.cond_encoder = nn.Sequential(
-            ConvBlock(in_channels, c1),
-            DownsampleBlock(c1, c2),
-            DownsampleBlock(c2, c3),
-        )
+        self.cond_head = ConvBlock(in_channels, c1)
+        self.cond_down1 = DownsampleBlock(c1, c2)
+        self.cond_down2 = DownsampleBlock(c2, c3)
 
         self.post_encoder = nn.Sequential(
             ConvBlock(in_channels * 2, c1),
@@ -56,6 +54,12 @@ class ConditionalVAE(nn.Module):
             return F.interpolate(x_lr, scale_factor=self.scale_factor, mode="bicubic", align_corners=False)
         return x_lr
 
+    def encode_condition(self, x_lr_up: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        c1_feat = self.cond_head(x_lr_up)
+        c2_feat = self.cond_down1(c1_feat)
+        c3_feat = self.cond_down2(c2_feat)
+        return c1_feat, c2_feat, c3_feat
+
     def encode_posterior(self, x_hr: torch.Tensor, x_lr_up: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         feat = self.post_encoder(torch.cat([x_hr, x_lr_up], dim=1))
         mu = self.post_mu(feat)
@@ -76,10 +80,16 @@ class ConditionalVAE(nn.Module):
         eps = torch.randn_like(std)
         return mu + eps * std
 
-    def decode(self, z: torch.Tensor, cond_feat: torch.Tensor, x_lr_up: torch.Tensor) -> torch.Tensor:
-        f = self.decoder_in(torch.cat([z, cond_feat], dim=1))
-        f = self.dec_up1(f)
-        f = self.dec_up2(f)
+    def decode(
+        self,
+        z: torch.Tensor,
+        cond_feats: Tuple[torch.Tensor, torch.Tensor, torch.Tensor],
+        x_lr_up: torch.Tensor,
+    ) -> torch.Tensor:
+        c1_feat, c2_feat, c3_feat = cond_feats
+        f = self.decoder_in(torch.cat([z, c3_feat], dim=1))
+        f = self.dec_up1(f, c2_feat)
+        f = self.dec_up2(f, c1_feat)
         rec = self.decoder_out(f)
         if self.residual_learning:
             rec = rec + x_lr_up
@@ -87,14 +97,15 @@ class ConditionalVAE(nn.Module):
 
     def forward(self, x_lr: torch.Tensor, x_hr: Optional[torch.Tensor] = None) -> Dict[str, torch.Tensor]:
         x_lr_up = self._upsample_lr(x_lr)
-        cond_feat = self.cond_encoder(x_lr_up)
+        cond_feats = self.encode_condition(x_lr_up)
+        _, _, c3_feat = cond_feats
 
-        prior_mu, prior_logvar = self.encode_prior(cond_feat)
+        prior_mu, prior_logvar = self.encode_prior(c3_feat)
 
         if x_hr is not None:
             post_mu, post_logvar = self.encode_posterior(x_hr, x_lr_up)
             z = self.reparameterize(post_mu, post_logvar)
-            rec = self.decode(z, cond_feat, x_lr_up)
+            rec = self.decode(z, cond_feats, x_lr_up)
             return {
                 "recon": rec,
                 "post_mu": post_mu,
@@ -105,7 +116,7 @@ class ConditionalVAE(nn.Module):
             }
 
         z = self.reparameterize(prior_mu, prior_logvar)
-        rec = self.decode(z, cond_feat, x_lr_up)
+        rec = self.decode(z, cond_feats, x_lr_up)
         return {
             "recon": rec,
             "prior_mu": prior_mu,
@@ -117,13 +128,14 @@ class ConditionalVAE(nn.Module):
     def sample(self, x_lr: torch.Tensor, num_samples: int = 16) -> Dict[str, torch.Tensor]:
         self.eval()
         x_lr_up = self._upsample_lr(x_lr)
-        cond_feat = self.cond_encoder(x_lr_up)
-        prior_mu, prior_logvar = self.encode_prior(cond_feat)
+        cond_feats = self.encode_condition(x_lr_up)
+        _, _, c3_feat = cond_feats
+        prior_mu, prior_logvar = self.encode_prior(c3_feat)
 
         samples = []
         for _ in range(num_samples):
             z = self.reparameterize(prior_mu, prior_logvar)
-            rec = self.decode(z, cond_feat, x_lr_up)
+            rec = self.decode(z, cond_feats, x_lr_up)
             samples.append(rec)
 
         stacked = torch.stack(samples, dim=1)

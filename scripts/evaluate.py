@@ -2,6 +2,7 @@ import argparse
 import os
 import json
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader
 try:
     from tabulate import tabulate
@@ -47,6 +48,24 @@ def load_model_from_checkpoint(m_entry, device):
     model.to(device)
     model.eval()
     return model, m_type
+
+
+def evaluate_bicubic_on_dataset(loader, device, scale_factor=4):
+    all_field_metrics = []
+    all_physics_metrics = []
+
+    for lr_batch, hr_batch in loader:
+        lr_batch = lr_batch.to(device)
+        hr_batch = hr_batch.to(device)
+        with torch.no_grad():
+            pred = F.interpolate(lr_batch, scale_factor=scale_factor, mode="bicubic", align_corners=False)
+
+        all_field_metrics.append(compute_field_metrics(pred, hr_batch))
+        all_physics_metrics.append(compute_physics_metrics(pred, hr_batch))
+
+    avg_field = {k: float(torch.tensor([m[k] for m in all_field_metrics]).mean().item()) for k in all_field_metrics[0]}
+    avg_phys = {k: float(torch.tensor([m[k] for m in all_physics_metrics]).mean().item()) for k in all_physics_metrics[0]}
+    return {**avg_field, **avg_phys}
 
 
 def evaluate_model_on_dataset(model, m_type, loader, device, num_samples_mc=16, alpha=0.05):
@@ -101,16 +120,40 @@ def main():
     output_dir = cfg.get("output_dir", "outputs/benchmark_results")
     os.makedirs(output_dir, exist_ok=True)
 
+    train_ds = PDEBenchDataset(
+        file_path=data_path,
+        split="train",
+        scale_factor=scale_factor,
+        normalize=True,
+    )
     test_ds = PDEBenchDataset(
         file_path=data_path,
         split="test",
         scale_factor=scale_factor,
         normalize=True,
+        stats=train_ds.normalization_stats,
     )
     test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False)
 
     results = {}
     table_rows = []
+
+    print("Evaluating Bicubic Interpolation...")
+    bic_results = evaluate_bicubic_on_dataset(test_loader, device, scale_factor=scale_factor)
+    results["Bicubic Baseline"] = bic_results
+    table_rows.append([
+        "Bicubic Baseline",
+        f"{bic_results['rmse']:.4f}",
+        f"{bic_results['rel_l2']:.4f}",
+        f"{bic_results['psnr']:.2f}",
+        f"{bic_results['ssim']:.3f}",
+        f"{bic_results['vorticity_correlation']:.3f}",
+        f"{bic_results['enstrophy_rel_err']:.4f}",
+        f"{bic_results['spectrum_rel_l2']:.4f}",
+        "-",
+        "-",
+        "-",
+    ])
 
     for m_entry in cfg["models"]:
         name = m_entry["name"]

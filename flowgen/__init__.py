@@ -1,5 +1,3 @@
-from .pdebench import PDEBenchDataset
-from .degradation import SpatialDegradation
-from .synthetic import generate_synthetic_kolmogorov
+"""FlowGen: Lightweight generative models for fluid dynamics super-resolution."""
 
-__all__ = ["PDEBenchDataset", "SpatialDegradation", "generate_synthetic_kolmogorov"]
+__version__ = "0.1.0"

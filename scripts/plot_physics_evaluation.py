@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
@@ -31,12 +32,20 @@ def main():
     set_seed(42)
     device = get_device(cfg.get("device", "auto"))
     os.makedirs(args.output_dir, exist_ok=True)
+    scale_factor = cfg.get("scale_factor", 4)
 
+    train_ds = PDEBenchDataset(
+        file_path=cfg["data_path"],
+        split="train",
+        scale_factor=scale_factor,
+        normalize=True,
+    )
     test_ds = PDEBenchDataset(
         file_path=cfg["data_path"],
         split="test",
-        scale_factor=cfg.get("scale_factor", 4),
+        scale_factor=scale_factor,
         normalize=True,
+        stats=train_ds.normalization_stats,
     )
     test_loader = DataLoader(test_ds, batch_size=16, shuffle=False)
 
@@ -44,12 +53,15 @@ def main():
     lr_t = lr_sample.unsqueeze(0).to(device)
     hr_t = hr_sample.unsqueeze(0).to(device)
 
+    all_hr = torch.cat([hr_b for _, hr_b in test_loader], dim=0).to(device)
+    all_lr = torch.cat([lr_b for lr_b, _ in test_loader], dim=0).to(device)
+
     spectra = {}
-    k_bins, target_spec = compute_kinetic_energy_spectrum(hr_t)
+    k_bins, target_spec = compute_kinetic_energy_spectrum(all_hr)
     spectra["Target HR"] = target_spec
 
-    lr_up = torch.nn.functional.interpolate(lr_t, scale_factor=cfg.get("scale_factor", 4), mode="bicubic")
-    _, lr_spec = compute_kinetic_energy_spectrum(lr_up)
+    lr_up_all = torch.nn.functional.interpolate(all_lr, scale_factor=scale_factor, mode="bicubic", align_corners=False)
+    _, lr_spec = compute_kinetic_energy_spectrum(lr_up_all)
     spectra["Bicubic LR"] = lr_spec
 
     for m_entry in cfg["models"]:
@@ -63,33 +75,39 @@ def main():
         with torch.no_grad():
             if m_type == "cvae":
                 mc_out = model.sample(lr_t, num_samples=16)
-                pred = mc_out["mean"]
-                unc = mc_out["std"]
+                pred_sample = mc_out["mean"]
+                unc_sample = mc_out["std"]
+
+                mc_all = model.sample(all_lr, num_samples=16)
+                pred_all = mc_all["mean"]
+                unc_all = mc_all["std"]
             else:
-                pred = model(lr_t)
-                unc = None
+                pred_sample = model(lr_t)
+                unc_sample = None
+                pred_all = model(all_lr)
+                unc_all = None
 
         safe_name = name.lower().replace(" ", "_").replace("+", "plus").replace("/", "_")
         plot_reconstruction_sample(
             lr=lr_sample,
             hr=hr_sample,
-            pred=pred.squeeze(0),
-            uncertainty=unc.squeeze(0) if unc is not None else None,
+            pred=pred_sample.squeeze(0),
+            uncertainty=unc_sample.squeeze(0) if unc_sample is not None else None,
             save_path=os.path.join(args.output_dir, f"recon_{safe_name}.png"),
         )
 
         plot_vorticity_comparison(
             hr=hr_sample,
-            pred=pred.squeeze(0),
+            pred=pred_sample.squeeze(0),
             save_path=os.path.join(args.output_dir, f"vorticity_{safe_name}.png"),
         )
 
-        _, pred_spec = compute_kinetic_energy_spectrum(pred)
+        _, pred_spec = compute_kinetic_energy_spectrum(pred_all)
         spectra[name] = pred_spec
 
-        if m_type == "cvae" and unc is not None:
-            err = torch.abs(hr_t - pred).detach().cpu().numpy()
-            std_np = unc.detach().cpu().numpy()
+        if m_type == "cvae" and unc_all is not None:
+            err = torch.abs(all_hr - pred_all).detach().cpu().numpy()
+            std_np = unc_all.detach().cpu().numpy()
             plot_uncertainty_calibration(
                 pred_std=std_np,
                 abs_err=err,

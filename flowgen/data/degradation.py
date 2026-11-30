@@ -18,8 +18,7 @@ class SpatialDegradation(nn.Module):
         elif self.mode in ("bicubic", "bilinear"):
             h, w = x.shape[-2], x.shape[-1]
             target_size = (h // self.scale_factor, w // self.scale_factor)
-            align = False if self.mode == "bicubic" else False
-            lr = F.interpolate(x, size=target_size, mode=self.mode, align_corners=align)
+            lr = F.interpolate(x, size=target_size, mode=self.mode, align_corners=False)
         else:
             raise ValueError(f"Unsupported degradation mode: {self.mode}")
 
