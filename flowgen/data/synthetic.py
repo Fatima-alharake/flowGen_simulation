@@ -62,7 +62,6 @@ def generate_synthetic_kolmogorov(
     output_path: str,
     num_samples: int = 500,
     grid_size: int = 128,
-    spectrum_decay: float = 3.0,
     seed: int = 42,
 ):
     rng = np.random.default_rng(seed)
