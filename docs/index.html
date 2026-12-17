@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowSR — 2D Fluid Dynamics Super-Resolution (ONNX Web)</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>FlowSR — 4× Fluid Dynamics Super-Resolution</h1>
+        <p class="subtitle">
+          100% client-side PyTorch → ONNX Web inference on synthetic Kolmogorov &amp; real PDEArena 2D Navier-Stokes fields.
+        </p>
+      </div>
+      <div class="badges">
+        <a class="badge" href="https://github.com/Fatima-alharake/flowGen_simulation" target="_blank" rel="noopener">GitHub Repo ↗</a>
+      </div>
+    </header>
+
+    <section class="controls">
+      <div class="control-group">
+        <label for="sampleSelect">Sample Velocity Field</label>
+        <select id="sampleSelect"></select>
+      </div>
+
+      <div class="control-group">
+        <label for="fileUpload">Or Upload Custom (.json / .npy)</label>
+        <input type="file" id="fileUpload" accept=".json,.npy" />
+      </div>
+
+      <div class="control-group">
+        <label for="modelSelect">Model</label>
+        <select id="modelSelect">
+          <option value="cvae_physics_tuned_real">cVAE + Physics/Spectral (Tuned, Real)</option>
+          <option value="cvae_baseline">cVAE Baseline (Synthetic)</option>
+          <option value="unet_baseline">Lightweight U-Net (Synthetic)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="fieldMode">Display Quantity</label>
+        <select id="fieldMode">
+          <option value="mag">Velocity Magnitude |u|</option>
+          <option value="vx">u_x Component</option>
+          <option value="vy">u_y Component</option>
+          <option value="vort">Vorticity ω = ∂v/∂x − ∂u/∂y</option>
+        </select>
+      </div>
+
+      <div class="control-group" id="mcGroup">
+        <label for="mcSlider">cVAE MC Samples: <span id="mcValue">8</span></label>
+        <input type="range" id="mcSlider" min="2" max="16" step="2" value="8" />
+      </div>
+
+      <div class="control-group">
+        <button id="runBtn" class="primary">Run 4× Super-Resolution</button>
+      </div>
+    </section>
+
+    <div class="status-bar">
+      <span id="statusText">Initializing…</span>
+      <span id="customHint">Custom upload expects shape [2, H, W] or [H, W, 2]</span>
+    </div>
+
+    <section class="metrics-grid" id="metricsGrid">
+      <div class="metric-card">
+        <div class="metric-label">Inference Time</div>
+        <div class="metric-value" id="mTime">—</div>
+        <div class="metric-sub" id="mTimeSub">ONNX Runtime Web</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">FlowSR RMSE</div>
+        <div class="metric-value" id="mRmse">—</div>
+        <div class="metric-sub" id="mRmseSub">vs Bicubic</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">FlowSR PSNR</div>
+        <div class="metric-value" id="mPsnr">—</div>
+        <div class="metric-sub" id="mPsnrSub">vs Bicubic</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">FlowSR Rel L2</div>
+        <div class="metric-value" id="mRelL2">—</div>
+        <div class="metric-sub" id="mRelL2Sub">vs Bicubic</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Vorticity Corr</div>
+        <div class="metric-value" id="mVort">—</div>
+        <div class="metric-sub" id="mVortSub">vs Bicubic</div>
+      </div>
+    </section>
+
+    <section class="viz-grid">
+      <div class="viz-card">
+        <div class="viz-header">
+          <span class="viz-title">Low-Res Input (LR)</span>
+          <span class="viz-dims" id="dimsLr">—</span>
+        </div>
+        <canvas id="canvasLr" class="field-canvas"></canvas>
+        <div class="colorbar-row">
+          <span id="minLr">0</span>
+          <div class="colorbar" id="cbLr"></div>
+          <span id="maxLr">1</span>
+        </div>
+      </div>
+
+      <div class="viz-card">
+        <div class="viz-header">
+          <span class="viz-title">Bicubic Baseline (4×)</span>
+          <span class="viz-dims" id="dimsBic">—</span>
+        </div>
+        <canvas id="canvasBic" class="field-canvas"></canvas>
+        <div class="colorbar-row">
+          <span id="minBic">0</span>
+          <div class="colorbar" id="cbBic"></div>
+          <span id="maxBic">1</span>
+        </div>
+      </div>
+
+      <div class="viz-card">
+        <div class="viz-header">
+          <span class="viz-title">FlowSR Prediction (4×)</span>
+          <span class="viz-dims" id="dimsPred">—</span>
+        </div>
+        <canvas id="canvasPred" class="field-canvas"></canvas>
+        <div class="colorbar-row">
+          <span id="minPred">0</span>
+          <div class="colorbar" id="cbPred"></div>
+          <span id="maxPred">1</span>
+        </div>
+      </div>
+
+      <div class="viz-card" id="cardHr">
+        <div class="viz-header">
+          <span class="viz-title">Ground Truth (HR)</span>
+          <span class="viz-dims" id="dimsHr">—</span>
+        </div>
+        <canvas id="canvasHr" class="field-canvas"></canvas>
+        <div class="colorbar-row">
+          <span id="minHr">0</span>
+          <div class="colorbar" id="cbHr"></div>
+          <span id="maxHr">1</span>
+        </div>
+      </div>
+
+      <div class="viz-card" id="cardErr">
+        <div class="viz-header">
+          <span class="viz-title">Absolute Error |Pred − HR|</span>
+          <span class="viz-dims" id="dimsErr">—</span>
+        </div>
+        <canvas id="canvasErr" class="field-canvas"></canvas>
+        <div class="colorbar-row">
+          <span id="minErr">0</span>
+          <div class="colorbar" id="cbErr"></div>
+          <span id="maxErr">1</span>
+        </div>
+      </div>
+
+      <div class="viz-card" id="cardUnc">
+        <div class="viz-header">
+          <span class="viz-title">cVAE Uncertainty (MC Std σ)</span>
+          <span class="viz-dims" id="dimsUnc">—</span>
+        </div>
+        <canvas id="canvasUnc" class="field-canvas"></canvas>
+        <div class="colorbar-row">
+          <span id="minUnc">0</span>
+          <div class="colorbar" id="cbUnc"></div>
+          <span id="maxUnc">1</span>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <p>
+        Built with PyTorch &amp; ONNX Runtime Web. Models run entirely in your browser (WASM) with zero server calls.
+        To regenerate ONNX weights or samples locally, run <code>python scripts/export_onnx.py</code>.
+      </p>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
